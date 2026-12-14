@@ -89,33 +89,42 @@ Trocas por Filial   = CALCULATE( [Qtd de Trocas], ALLEXCEPT( DimFilial, DimFilia
 
 ## Estrutura de Páginas do Relatório
 
-1. **Visão Geral de Perdas** — volume, custo total e taxa de devolução.
-2. **Motivos de Devolução** — matriz de causas e sua participação.
-3. **Ranking Crítico** — filiais e fornecedores com maior incidência.
+1. **01 · Visão Executiva de Trocas & Limites Operacionais** — acompanhamento de perdas realizadas frente ao teto aceitável (`0,20%` sobre a meta) por loja, carteira de comprador, desvio mercadológico (*estouro em carmesim vs. folga em verde*) e macro-categoria.
+2. **02 · Vendas & Performance Comercial × Trocas** — cruzamento direto entre tendência de faturamento, atingimento de meta comercial e árvore de decomposição do volume financeiro de trocas.
+3. **03 · Pareto 80/20, Criticidade & Raio-X Analítico** — curva de concentração Classe A de trocas por setor, agrupamento Loja × Setor por faixa de criticidade (*Estouro Crítico >150%*, *Atenção*, *Controlado*) e matriz analítica expansível completa.
 
 ## Como Visualizar
 
-O relatório é apresentado pelas imagens da seção **Prints** abaixo, que reproduzem as páginas
-principais do painel. O arquivo-fonte (`.pbix`) e as planilhas de suporte não são versionados
-neste repositório por conterem o modelo de dados; podem ser disponibilizados sob solicitação para
-avaliação técnica.
+O relatório é apresentado pelas imagens da seção **Prints** abaixo e pelo PDF executivo consolidado na pasta `docs/`. Todos os valores, filiais e carteiras são fictícios e anonimizados para demonstração de portfólio.
 
 ## Estrutura de Arquivos
 
 ```text
-README.md    -> Documentacao do projeto (contexto de negocio + arquitetura tecnica)
-docs/        -> Prints das paginas do relatorio
-.gitignore   -> Exclui binarios (.pbix) e planilhas de trabalho do versionamento
+README.md    -> Documentacao do projeto (contexto de negocio + DER + arquitetura tecnica)
+docs/        -> Prints em alta resolucao das paginas e PDF executivo para LinkedIn
+etl/         -> Scripts Python (Pandas + SQLAlchemy) de carga e qualidade de dados
+sql/         -> Schema DDL real do banco MySQL com chave-hash idempotente
 ```
 
-## Prints
+## Apresentação Executiva em PDF
 
-As imagens abaixo apresentam as páginas principais do relatório — a imagem é o que comunica o
-projeto de forma imediata. Os prints serão adicionados na pasta `docs/`.
+> 📄 **[Clique aqui para abrir o PDF da Apresentação Executiva (Carrossel LinkedIn)](docs/Dashboard_Gestao_Trocas_LinkedIn.pdf)**
 
-<!-- Descomente ao adicionar a imagem:
-![Visao geral de trocas e devolucoes](docs/print-1.png)
--->
+---
+
+## Prints do Relatório por Página
+
+### 01. Capa Executiva
+![Capa Executiva](docs/01_Capa_Executiva.png)
+
+### 02. Visão Executiva de Trocas & Limites Operacionais (0,20% s/ Meta)
+![Visão Executiva de Trocas e Limites](docs/02_Visao_Executiva_Limites.png)
+
+### 03. Performance Comercial, Tendência de Vendas & Decomposição de Trocas
+![Performance Comercial e Eficiência de Trocas](docs/03_Vendas_Performance_Trocas.png)
+
+### 04. Curva de Pareto 80/20, Faixas de Criticidade & Matriz Analítica
+![Pareto 80/20 e Matriz de Criticidade](docs/04_Pareto_Criticidade_Matriz.png)
 
 ## Autor
 
