@@ -1,0 +1,442 @@
+// ============================================================================
+// BIBLIOTECA COMPLETA DE MEDIDAS E COLUNAS DAX — ANÁLISE DE TROCAS & PERFORMANCE
+// ============================================================================
+// Modelo alvo : Tabela fato consolidada 'DIA 1' + Dimensão de parâmetros 'Alguns dados'
+// Observação  : ANTES de aplicar no .pbix antigo, corrija no Power Query de 'Alguns dados'
+//               o nome da loja "BACANA" -> "MERCADÃO" para casar com 'DIA 1'[LOJA].
+//               No arquivo `Analise de trocas v2.pbit`, tudo isso já vem pronto!
+// ============================================================================
+
+
+// ----------------------------------------------------------------------------
+// 00. COLUNAS CALCULADAS DE AGRUPAMENTO (Criar na tabela 'DIA 1')
+// ----------------------------------------------------------------------------
+
+// [Coluna Calculada 1] Agrupamento gerencial dos 18 mercadológicos em 5 macro-categorias
+Grupo Categoria =
+SWITCH(
+    TRUE(),
+    'DIA 1'[MERCADOLÓGICO] IN { "Frios e Laticineos", "Hortifrúti", "Acougue", "Peixes", "Padaria Própria", "Padaria Terceirizada" }, "Perecíveis",
+    'DIA 1'[MERCADOLÓGICO] IN { "Mercearia Doce", "Mercearia Salgada", "Cereais" }, "Mercearia & Secos",
+    'DIA 1'[MERCADOLÓGICO] IN { "Bebida" }, "Bebidas",
+    'DIA 1'[MERCADOLÓGICO] IN { "Higiene e Perfumaria", "Limpeza", "Saude e Estetica" }, "Higiene, Limpeza & Beleza",
+    "Serviços, Bazar & Pet"
+)
+
+// [Coluna Calculada 2] Faixa de Criticidade por linha (Loja × Mercadológico)
+Faixa Criticidade =
+VAR RealTroca = 'DIA 1'[Trocas RealR$]
+VAR Limite    = 'DIA 1'[Limite TrocasR$]
+VAR Consumo   = DIVIDE( RealTroca, Limite )
+RETURN
+SWITCH(
+    TRUE(),
+    Limite = 0 && RealTroca > 0, "Sem Teto c/ Troca",
+    Limite = 0 && RealTroca = 0, "Sem Ocorrência",
+    Consumo > 1.50,              "Estouro Crítico (>150%)",
+    Consumo > 1.00,              "Estouro (100%–150%)",
+    Consumo >= 0.85,             "Atenção (85%–100%)",
+    "Controlado (<85%)"
+)
+
+// [Coluna Calculada 3] Ordem de classificação da coluna [Faixa Criticidade]
+// Calculada diretamente dos valores base (evita dependência circular ao usar "Classificar por coluna")
+// (No Power BI: selecione 'Faixa Criticidade' -> Classificar por coluna -> 'Ordem Criticidade')
+Ordem Criticidade =
+VAR RealTroca = 'DIA 1'[Trocas RealR$]
+VAR Limite    = 'DIA 1'[Limite TrocasR$]
+VAR Consumo   = DIVIDE( RealTroca, Limite )
+RETURN
+SWITCH(
+    TRUE(),
+    Limite = 0 && RealTroca > 0, 3,
+    Limite = 0 && RealTroca = 0, 6,
+    Consumo > 1.50,              1,
+    Consumo > 1.00,              2,
+    Consumo >= 0.85,             4,
+    5
+)
+
+
+// ----------------------------------------------------------------------------
+// 01. MEDIDAS BASE — FATURAMENTO & TENDÊNCIA (Pasta: 01. Faturamento & Tendência)
+// ----------------------------------------------------------------------------
+
+// Formato: "R$ "#,##0;-"R$ "#,##0;"R$ "0
+Meta Faturamento R$ =
+SUM( 'DIA 1'[META FATURAMENTOR$] )
+
+// Formato: "R$ "#,##0;-"R$ "#,##0;"R$ "0
+Tendência de Vendas R$ =
+SUM( 'DIA 1'[Tendência de VendasR$] )
+
+// Formato: +"R$ "#,##0;-"R$ "#,##0;"R$ "0
+Gap Faturamento R$ =
+[Tendência de Vendas R$] - [Meta Faturamento R$]
+
+// Formato: 0.0%
+% Atingimento Meta =
+DIVIDE( [Tendência de Vendas R$], [Meta Faturamento R$] )
+
+// Formato: +0.0%;-0.0%;0.0%
+% Desvio Meta Faturamento =
+DIVIDE( [Gap Faturamento R$], [Meta Faturamento R$] )
+
+// Formato: 0.0%  (Substitui a medida antiga 'TENDENCIA POR MERCADOLÓGICO' que estava com bug)
+Part. % Tendência de Vendas =
+DIVIDE(
+    [Tendência de Vendas R$],
+    CALCULATE( [Tendência de Vendas R$], ALLSELECTED( 'DIA 1' ) )
+)
+
+// Formato: 0.0%  (Substitui 'Faturamento por comprador' que falhava por direção de relacionamento)
+Part. % Meta por Comprador =
+DIVIDE(
+    [Meta Faturamento R$],
+    CALCULATE( [Meta Faturamento R$], ALLSELECTED( 'DIA 1'[COMPRADORES] ) )
+)
+
+
+// ----------------------------------------------------------------------------
+// 02. MEDIDAS BASE — TROCAS & LIMITES (Pasta: 02. Trocas & Limites)
+// ----------------------------------------------------------------------------
+
+// Formato: "R$ "#,##0.00;-"R$ "#,##0.00;"R$ "0.00
+Limite de Trocas R$ =
+SUM( 'DIA 1'[Limite TrocasR$] )
+
+// Formato: "R$ "#,##0.00;-"R$ "#,##0.00;"R$ "0.00
+Trocas Real R$ =
+SUM( 'DIA 1'[Trocas RealR$] )
+
+// Positivo = Economia / Folga abaixo do teto | Negativo = Estouro acima do teto
+// Formato: +"R$ "#,##0.00;-"R$ "#,##0.00;"R$ "0.00
+Saldo de Trocas R$ =
+[Limite de Trocas R$] - [Trocas Real R$]
+
+// Positivo = Estouro acima do teto | Negativo = Economia (ideal para ordenar ofensores)
+// Formato: +"R$ "#,##0.00;-"R$ "#,##0.00;"R$ "0.00
+Desvio Trocas R$ =
+[Trocas Real R$] - [Limite de Trocas R$]
+
+// Formato: 0.0%
+% Consumo do Limite =
+DIVIDE( [Trocas Real R$], [Limite de Trocas R$] )
+
+// Formato: 0.00%
+Taxa de Trocas s/ Tendência % =
+DIVIDE( [Trocas Real R$], [Tendência de Vendas R$] )
+
+// Formato: 0.00%
+Taxa de Trocas s/ Meta % =
+DIVIDE( [Trocas Real R$], [Meta Faturamento R$] )
+
+// Formato: 0.00%
+Limite Aceitável % =
+DIVIDE( [Limite de Trocas R$], [Meta Faturamento R$] )
+
+// Formato: 0.0%  (Numérica real — substitui antiga que retornava FORMAT() texto!)
+Part. % Trocas Real =
+DIVIDE(
+    [Trocas Real R$],
+    CALCULATE( [Trocas Real R$], ALLSELECTED( 'DIA 1' ) )
+)
+
+// Formato: 0.0%
+Part. % Limite Trocas =
+DIVIDE(
+    [Limite de Trocas R$],
+    CALCULATE( [Limite de Trocas R$], ALLSELECTED( 'DIA 1' ) )
+)
+
+
+// ----------------------------------------------------------------------------
+// 03. PERFORMANCE, ESTOURO BRUTO & EFICIÊNCIA (Pasta: 03. Performance & Eficiência)
+// ----------------------------------------------------------------------------
+
+// Soma SOMENTE os valores que ultrapassaram o limite (revela a perda oculta pelo saldo líquido)
+// Formato: "R$ "#,##0.00;-"R$ "#,##0.00;"R$ "0.00
+Estouro Bruto R$ =
+SUMX(
+    'DIA 1',
+    MAX( 0, 'DIA 1'[Trocas RealR$] - 'DIA 1'[Limite TrocasR$] )
+)
+
+// Soma SOMENTE a economia dos setores que ficaram abaixo do teto
+// Formato: "R$ "#,##0.00;-"R$ "#,##0.00;"R$ "0.00
+Economia Bruta R$ =
+SUMX(
+    'DIA 1',
+    MAX( 0, 'DIA 1'[Limite TrocasR$] - 'DIA 1'[Trocas RealR$] )
+)
+
+// Participação de cada loja/comprador/setor no Estouro Bruto total
+// Formato: 0.0%
+Part. % no Estouro Bruto =
+DIVIDE(
+    [Estouro Bruto R$],
+    CALCULATE( [Estouro Bruto R$], ALLSELECTED( 'DIA 1' ) )
+)
+
+// Quantidade de setores mercadológicos com saldo negativo no contexto filtrado
+// Formato: 0
+Qtd Setores em Estouro =
+COUNTROWS(
+    FILTER(
+        VALUES( 'DIA 1'[MERCADOLÓGICO] ),
+        [Trocas Real R$] > [Limite de Trocas R$]
+    )
+)
+
+// Quantidade total de setores ativos com movimentação ou meta
+// Formato: 0
+Qtd Setores Ativos =
+DISTINCTCOUNT( 'DIA 1'[MERCADOLÓGICO] )
+
+// Percentual de combinações Loja × Mercadológico fora do teto
+// Formato: 0.0%
+% Combinações em Estouro =
+VAR TotalCombs = COUNTROWS( FILTER( 'DIA 1', 'DIA 1'[Limite TrocasR$] > 0 || 'DIA 1'[Trocas RealR$] > 0 ) )
+VAR EmEstouro  = COUNTROWS( FILTER( 'DIA 1', 'DIA 1'[Trocas RealR$] > 'DIA 1'[Limite TrocasR$] ) )
+RETURN
+DIVIDE( EmEstouro, TotalCombs )
+
+// Índice composto de eficiência (100 = exatamente na meta de venda e no teto de troca; >100 = excelente)
+// Combina Atingimento Comercial (peso 50%) + Disciplina de Perdas (peso 50%)
+// Formato: 0.0
+Índice de Eficiência =
+VAR Ating      = COALESCE( [% Atingimento Meta], 0 )
+VAR Consumo    = [% Consumo do Limite]
+VAR NotaPerda  = IF( ISBLANK( Consumo ), 1, MAX( 0, 2 - Consumo ) )
+RETURN
+ROUND( ( ( Ating * 0.50 ) + ( NotaPerda * 0.50 ) ) * 100, 1 )
+
+
+// ----------------------------------------------------------------------------
+// 04. CURVA DE PARETO 80/20 & RANKING (Pasta: 04. Pareto & Ranking)
+// ----------------------------------------------------------------------------
+
+// Formato: 0
+Ranking Trocas Mercadológico =
+IF(
+    NOT ISBLANK( [Trocas Real R$] ),
+    RANKX(
+        ALLSELECTED( 'DIA 1'[MERCADOLÓGICO] ),
+        [Trocas Real R$],
+        ,
+        DESC,
+        DENSE
+    )
+)
+
+// Formato: "R$ "#,##0.00
+Trocas Acumuladas Pareto R$ =
+VAR ValorAtual = [Trocas Real R$]
+RETURN
+IF(
+    NOT ISBLANK( ValorAtual ),
+    SUMX(
+        FILTER(
+            ALLSELECTED( 'DIA 1'[MERCADOLÓGICO] ),
+            [Trocas Real R$] >= ValorAtual
+        ),
+        [Trocas Real R$]
+    )
+)
+
+// Use na linha (Eixo Y Secundário) do Gráfico Combinado Colunas + Linha!
+// Formato: 0.0%
+% Acumulado Pareto =
+VAR TotalGeral =
+    CALCULATE(
+        [Trocas Real R$],
+        ALLSELECTED( 'DIA 1'[MERCADOLÓGICO] )
+    )
+RETURN
+DIVIDE( [Trocas Acumuladas Pareto R$], TotalGeral )
+
+// Linha de referência constante 80% para o gráfico de Pareto
+// Formato: 0%
+Corte Pareto 80% = 0.80
+
+// Classificação ABC automática baseada no Pareto acumulado
+Classe ABC Trocas =
+VAR Acum = [% Acumulado Pareto]
+RETURN
+SWITCH(
+    TRUE(),
+    ISBLANK( Acum ), BLANK(),
+    Acum <= 0.80,    "Classe A (até 80%)",
+    Acum <= 0.95,    "Classe B (80%–95%)",
+    "Classe C (95%–100%)"
+)
+
+
+// ----------------------------------------------------------------------------
+// 05. FORMATAÇÃO CONDICIONAL & SEMÁFORO (Pasta: 05. Formatação Condicional)
+// ----------------------------------------------------------------------------
+
+// Aplicar em: Cor das barras / Cor da fonte -> Estilo: Valor do campo
+Cor Consumo Limite =
+VAR Consumo = [% Consumo do Limite]
+VAR RealVal = [Trocas Real R$]
+VAR LimVal  = [Limite de Trocas R$]
+RETURN
+SWITCH(
+    TRUE(),
+    LimVal = 0 && RealVal > 0, "#991B1B",   // Sem limite mas com troca
+    Consumo > 1.00,            "#B91C1C",   // Estouro (Carmesim)
+    Consumo >= 0.85,           "#D97706",   // Atenção (Âmbar)
+    "#0F766E"                               // Controlado (Esmeralda)
+)
+
+// Aplicar em: Gráfico divergente de Saldo de Trocas R$
+Cor Saldo Trocas =
+IF( [Saldo de Trocas R$] < 0, "#B91C1C", "#0F766E" )
+
+// Aplicar em: Desvio Trocas R$ (positivo = estouro vermelho, negativo = folga verde)
+Cor Desvio Trocas =
+IF( [Desvio Trocas R$] > 0, "#B91C1C", "#0F766E" )
+
+// Aplicar em: Atingimento de Meta de Faturamento
+Cor Atingimento Meta =
+VAR Ating = [% Atingimento Meta]
+RETURN
+SWITCH(
+    TRUE(),
+    Ating >= 1.00, "#0F766E",
+    Ating >= 0.95, "#D97706",
+    "#B91C1C"
+)
+
+// Texto de Status para Tabela/Matriz Executiva
+Status Semáforo =
+VAR Consumo = [% Consumo do Limite]
+VAR RealVal = [Trocas Real R$]
+VAR LimVal  = [Limite de Trocas R$]
+RETURN
+SWITCH(
+    TRUE(),
+    LimVal = 0 && RealVal = 0, "Sem Movimento",
+    LimVal = 0 && RealVal > 0, "Sem Teto",
+    Consumo > 1.50,            "Crítico",
+    Consumo > 1.00,            "Estouro",
+    Consumo >= 0.85,           "Atenção",
+    "Controlado"
+)
+
+
+// ----------------------------------------------------------------------------
+// 06. OS 5 CARDS EXECUTIVOS MODERNOS (Para o visual 'HTML Content' já instalado!)
+// ----------------------------------------------------------------------------
+// Como usar: Insira o visual "HTML Content" (já presente no seu .pbix!) nos 5 slots
+// do topo e arraste cada medida abaixo para o campo "Values" do respectivo card.
+// Resultado: Tipografia executiva, badge dinâmico, barra de progresso e zero cara de IA.
+
+Card HTML 01 - Meta Faturamento =
+VAR Valor      = [Meta Faturamento R$]
+VAR ValorFmt   = IF( ABS(Valor) >= 1000000, "R$ " & FORMAT( Valor / 1000000, "#,0.00" ) & " mi", "R$ " & FORMAT( Valor, "#,0" ) )
+VAR ExatoFmt   = "R$ " & FORMAT( Valor, "#,0" )
+VAR QtdLojas   = DISTINCTCOUNT( 'DIA 1'[LOJA] )
+VAR QtdSetores = DISTINCTCOUNT( 'DIA 1'[MERCADOLÓGICO] )
+RETURN
+"<div style='font-family:Segoe UI,sans-serif;height:100%;box-sizing:border-box;padding:14px 16px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;background:transparent;'>" &
+  "<div style='display:flex;justify-content:space-between;align-items:center;'>" &
+    "<span style='font-size:10.5px;font-weight:700;letter-spacing:0.8px;color:#64748B;text-transform:uppercase;'>META DE FATURAMENTO</span>" &
+    "<span style='font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;background:#F1F5F9;color:#334155;'>" & QtdLojas & " loja(s)</span>" &
+  "</div>" &
+  "<div style='font-family:Bahnschrift,Segoe UI,sans-serif;font-size:28px;font-weight:700;color:#0F172A;line-height:1.05;'>" & ValorFmt & "</div>" &
+  "<div>" &
+    "<div style='width:100%;height:4px;background:#EEF2F6;border-radius:99px;overflow:hidden;margin-bottom:6px;'><div style='width:100%;height:100%;background:#475569;'></div></div>" &
+    "<div style='display:flex;justify-content:space-between;font-size:11px;color:#64748B;'><span>Exato: " & ExatoFmt & "</span><strong style='color:#334155;'>" & QtdSetores & " setores</strong></div>" &
+  "</div>" &
+"</div>"
+
+Card HTML 02 - Tendência Vendas =
+VAR Tend       = [Tendência de Vendas R$]
+VAR Gap        = [Gap Faturamento R$]
+VAR Ating      = [% Atingimento Meta]
+VAR DesvPct    = [% Desvio Meta Faturamento]
+VAR ValorFmt   = IF( ABS(Tend) >= 1000000, "R$ " & FORMAT( Tend / 1000000, "#,0.00" ) & " mi", "R$ " & FORMAT( Tend, "#,0" ) )
+VAR GapFmt     = IF( Gap >= 0, "+", "-" ) & IF( ABS(Gap) >= 1000, "R$ " & FORMAT( ABS(Gap)/1000, "#,0.0" ) & " mil", "R$ " & FORMAT( ABS(Gap), "#,0" ) )
+VAR BadgeBg    = IF( Ating >= 1, "#ECFDF5", IF( Ating >= 0.95, "#FEF3C7", "#FEF2F2" ) )
+VAR BadgeFg    = IF( Ating >= 1, "#0F766E", IF( Ating >= 0.95, "#B45309", "#B91C1C" ) )
+VAR BarPct     = MIN( 100, MAX( 0, ROUND( Ating * 100, 0 ) ) )
+RETURN
+"<div style='font-family:Segoe UI,sans-serif;height:100%;box-sizing:border-box;padding:14px 16px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;background:transparent;'>" &
+  "<div style='display:flex;justify-content:space-between;align-items:center;'>" &
+    "<span style='font-size:10.5px;font-weight:700;letter-spacing:0.8px;color:#64748B;text-transform:uppercase;'>TENDÊNCIA DE VENDAS</span>" &
+    "<span style='font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;background:" & BadgeBg & ";color:" & BadgeFg & ";'>" & FORMAT( DesvPct, "+0.0%;-0.0%;0.0%" ) & " vs Meta</span>" &
+  "</div>" &
+  "<div style='font-family:Bahnschrift,Segoe UI,sans-serif;font-size:28px;font-weight:700;color:#0F172A;line-height:1.05;'>" & ValorFmt & "</div>" &
+  "<div>" &
+    "<div style='width:100%;height:4px;background:#EEF2F6;border-radius:99px;overflow:hidden;margin-bottom:6px;'><div style='width:" & BarPct & "%;height:100%;background:" & BadgeFg & ";'></div></div>" &
+    "<div style='display:flex;justify-content:space-between;font-size:11px;color:#64748B;'><span>Atingimento: " & FORMAT( Ating, "0.0%" ) & "</span><strong style='color:" & BadgeFg & ";'>" & GapFmt & "</strong></div>" &
+  "</div>" &
+"</div>"
+
+Card HTML 03 - Limite Trocas =
+VAR Lim        = [Limite de Trocas R$]
+VAR PctMeta    = [Limite Aceitável %]
+VAR PctTend    = DIVIDE( Lim, [Tendência de Vendas R$] )
+VAR ValorFmt   = "R$ " & FORMAT( Lim, "#,0" )
+RETURN
+"<div style='font-family:Segoe UI,sans-serif;height:100%;box-sizing:border-box;padding:14px 16px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;background:transparent;'>" &
+  "<div style='display:flex;justify-content:space-between;align-items:center;'>" &
+    "<span style='font-size:10.5px;font-weight:700;letter-spacing:0.8px;color:#64748B;text-transform:uppercase;'>LIMITE DE TROCAS</span>" &
+    "<span style='font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;background:#F1F5F9;color:#475569;'>" & FORMAT( PctMeta, "0.00%" ) & " da Meta</span>" &
+  "</div>" &
+  "<div style='font-family:Bahnschrift,Segoe UI,sans-serif;font-size:28px;font-weight:700;color:#0F172A;line-height:1.05;'>" & ValorFmt & "</div>" &
+  "<div>" &
+    "<div style='width:100%;height:4px;background:#EEF2F6;border-radius:99px;overflow:hidden;margin-bottom:6px;'><div style='width:100%;height:100%;background:#94A3B8;'></div></div>" &
+    "<div style='display:flex;justify-content:space-between;font-size:11px;color:#64748B;'><span>Teto operacional</span><strong style='color:#334155;'>" & FORMAT( PctTend, "0.000%" ) & " s/ Tend.</strong></div>" &
+  "</div>" &
+"</div>"
+
+Card HTML 04 - Trocas Realizadas =
+VAR RealVal    = [Trocas Real R$]
+VAR Consumo    = [% Consumo do Limite]
+VAR TaxaTend   = [Taxa de Trocas s/ Tendência %]
+VAR StatusTxt  = [Status Semáforo]
+VAR ValorFmt   = "R$ " & FORMAT( RealVal, "#,0" )
+VAR BadgeBg    = IF( Consumo > 1, "#FEF2F2", IF( Consumo >= 0.85, "#FEF3C7", "#ECFDF5" ) )
+VAR BadgeFg    = IF( Consumo > 1, "#B91C1C", IF( Consumo >= 0.85, "#B45309", "#0F766E" ) )
+VAR BarColor   = IF( Consumo > 1, "#B91C1C", IF( Consumo >= 0.85, "#D97706", "#0F766E" ) )
+VAR BarPct     = MIN( 100, MAX( 0, ROUND( COALESCE( Consumo, 0 ) * 100, 0 ) ) )
+RETURN
+"<div style='font-family:Segoe UI,sans-serif;height:100%;box-sizing:border-box;padding:14px 16px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;background:transparent;'>" &
+  "<div style='display:flex;justify-content:space-between;align-items:center;'>" &
+    "<span style='font-size:10.5px;font-weight:700;letter-spacing:0.8px;color:#64748B;text-transform:uppercase;'>TROCAS REALIZADAS</span>" &
+    "<span style='font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;background:" & BadgeBg & ";color:" & BadgeFg & ";'>" & FORMAT( Consumo, "0.0%" ) & " do Limite</span>" &
+  "</div>" &
+  "<div style='font-family:Bahnschrift,Segoe UI,sans-serif;font-size:28px;font-weight:700;color:#0F172A;line-height:1.05;'>" & ValorFmt & "</div>" &
+  "<div>" &
+    "<div style='width:100%;height:4px;background:#EEF2F6;border-radius:99px;overflow:hidden;margin-bottom:6px;'><div style='width:" & BarPct & "%;height:100%;background:" & BarColor & ";'></div></div>" &
+    "<div style='display:flex;justify-content:space-between;font-size:11px;color:#64748B;'><span>Taxa: " & FORMAT( TaxaTend, "0.000%" ) & " s/ Venda</span><strong style='color:" & BadgeFg & ";'>" & StatusTxt & "</strong></div>" &
+  "</div>" &
+"</div>"
+
+Card HTML 05 - Saldo vs Limite =
+VAR Saldo      = [Saldo de Trocas R$]
+VAR Estouro    = [Estouro Bruto R$]
+VAR Economia   = [Economia Bruta R$]
+VAR QtdEst     = [Qtd Setores em Estouro]
+VAR SaldoFmt   = IF( Saldo >= 0, "+R$ ", "-R$ " ) & FORMAT( ABS(Saldo), "#,0" )
+VAR EstFmt     = "-R$ " & FORMAT( Estouro / 1000, "#,0.0" ) & "k"
+VAR EcoFmt     = "+R$ " & FORMAT( Economia / 1000, "#,0.0" ) & "k"
+VAR BadgeBg    = IF( QtdEst > 0, "#FEF2F2", "#ECFDF5" )
+VAR BadgeFg    = IF( QtdEst > 0, "#B91C1C", "#0F766E" )
+VAR ValColor   = IF( Saldo < 0, "#B91C1C", "#0F172A" )
+VAR ShareEst   = MIN( 100, MAX( 0, ROUND( DIVIDE( Estouro, Estouro + Economia ) * 100, 0 ) ) )
+RETURN
+"<div style='font-family:Segoe UI,sans-serif;height:100%;box-sizing:border-box;padding:14px 16px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;background:transparent;'>" &
+  "<div style='display:flex;justify-content:space-between;align-items:center;'>" &
+    "<span style='font-size:10.5px;font-weight:700;letter-spacing:0.8px;color:#64748B;text-transform:uppercase;'>SALDO VS. LIMITE</span>" &
+    "<span style='font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;background:" & BadgeBg & ";color:" & BadgeFg & ";'>" & QtdEst & " setor(es) em estouro</span>" &
+  "</div>" &
+  "<div style='font-family:Bahnschrift,Segoe UI,sans-serif;font-size:28px;font-weight:700;color:" & ValColor & ";line-height:1.05;'>" & SaldoFmt & "</div>" &
+  "<div>" &
+    "<div style='width:100%;height:4px;background:#ECFDF5;border-radius:99px;overflow:hidden;margin-bottom:6px;'><div style='width:" & ShareEst & "%;height:100%;background:#B91C1C;'></div></div>" &
+    "<div style='display:flex;justify-content:space-between;font-size:11px;color:#64748B;'><span>Estouro: <strong style='color:#B91C1C;'>" & EstFmt & "</strong></span><span>Folga: <strong style='color:#0F766E;'>" & EcoFmt & "</strong></span></div>" &
+  "</div>" &
+"</div>"
